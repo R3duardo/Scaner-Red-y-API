@@ -1,7 +1,7 @@
 require('dotenv').config();
 const NetworkScanner = require('./utils/networkScanner');
-const HostModel = require('./models/hostModel');
-const PortModel = require('./models/portModel');
+const EquipoModel = require('./models/equipoModel');
+const ProtocoloUsadoModel = require('./models/protocoloUsadoModel');
 
 async function runScan() {
     try {
@@ -9,81 +9,82 @@ async function runScan() {
         const timeout = parseInt(process.env.SCAN_TIMEOUT) || 2000;
         const concurrency = parseInt(process.env.SCAN_CONCURRENCY) || 50;
 
-        console.log('='.repeat(60));
-        console.log('ESCÁNER DE RED');
-        console.log('='.repeat(60));
-        console.log(`Red a escanear: ${network}`);
-        console.log(`Timeout: ${timeout}ms`);
-        console.log(`Concurrencia: ${concurrency}`);
-        console.log('='.repeat(60));
-        console.log();
-
         // Ejecutar escaneo
         const results = await NetworkScanner.scanNetwork(network, { timeout, concurrency });
 
-        console.log();
-        console.log('='.repeat(60));
-        console.log(`RESULTADOS: ${results.length} hosts activos encontrados`);
-        console.log('='.repeat(60));
-        console.log();
+        // Mostrar resultados detallados
+        NetworkScanner.printResults(results);
 
-        // Guardar y mostrar resultados
-        let savedHosts = 0;
+        // Guardar en base de datos
+        console.log(`\n${'='.repeat(60)}`);
+        console.log('GUARDANDO EN BASE DE DATOS...');
+        console.log(`${'='.repeat(60)}\n`);
+
+        let equiposGuardados = 0;
+        let equiposConflicto = 0;
+        let puertosRegistrados = 0;
+        let puertosOmitidos = 0;
+
         for (const result of results) {
-            console.log(`IP: ${result.ip_address}`);
+            console.log(`\n Procesando: ${result.ip_address}`);
             
-            if (result.hostname) {
-                console.log(`Nombre del equipo: ${result.hostname}`);
-            }
-            
-            if (result.mac_address) {
-                console.log(`MAC Address: ${result.mac_address}`);
-            }
-
-            // Solo guardar si tiene puertos abiertos o información útil (hostname o MAC)
-            const hasUsefulInfo = result.hostname || result.mac_address || result.open_ports.length > 0;
-
-            // Guardar host
-            const hostId = await HostModel.saveHost({
-                ip_address: result.ip_address,
+            // Guardar equipo con validaciones
+            const equipoResult = await EquipoModel.saveEquipo({
                 hostname: result.hostname,
-                mac_address: result.mac_address
+                direccion_ip: result.ip_address,
+                mac_address: result.mac_address,
+                sistema_operativo: result.sistema_operativo,
+                version_so: result.version_so,
+                tipo_dispositivo: result.tipo_dispositivo
             });
 
-            savedHosts++;
+            if (equipoResult.success) {
+                console.log(`   ${equipoResult.resultado}: ${equipoResult.mensaje}`);
+                equiposGuardados++;
 
-            // Guardar y mostrar puertos
-            if (result.open_ports.length > 0) {
-                console.log(`Puertos abiertos en ${result.ip_address}:`);
-                
-                for (const port of result.open_ports) {
-                    console.log(`  Puerto ${port.port} abierto`);
-                    console.log(`  Servicio: ${port.service}`);
+                // Guardar puertos/protocolos usados
+                if (result.open_ports && result.open_ports.length > 0) {
+                    for (const port of result.open_ports) {
+                        const puertoResult = await ProtocoloUsadoModel.registrarPuerto({
+                            equipo_id: equipoResult.id,
+                            numero_puerto: port.port,
+                            nombre_servicio: port.service,
+                            estado: port.state,
+                            tiempo_respuesta_ms: port.response_time_ms,
+                            protocolo: port.protocol || 'TCP'
+                        });
 
-                    await PortModel.savePort({
-                        host_id: hostId,
-                        port_number: port.port,
-                        service_name: port.service,
-                        protocol: 'TCP',
-                        state: port.state
-                    });
+                        if (puertoResult.registrado) {
+                            puertosRegistrados++;
+                            console.log(`   Puerto ${port.port} (${port.service}): REGISTRADO`);
+                        } else {
+                            puertosOmitidos++;
+                            console.log(`   Puerto ${port.port}: ${puertoResult.mensaje}`);
+                        }
+                    }
                 }
             } else {
-                console.log('No se encontraron puertos abiertos (de los puertos comunes)');
+                console.log(`   ${equipoResult.mensaje}`);
+                equiposConflicto++;
             }
-
-            console.log();
         }
 
-        console.log(`Hosts guardados en BD: ${savedHosts}/${results.length}`);
-
-        console.log('='.repeat(60));
-        console.log('Escaneo completado y guardado en la base de datos');
-        console.log('='.repeat(60));
+        // Resumen final
+        console.log(`\n${'='.repeat(60)}`);
+        console.log('RESUMEN DEL ESCANEO');
+        console.log(`${'='.repeat(60)}`);
+        console.log(`Hosts detectados:       ${results.length}`);
+        console.log(`Equipos guardados:      ${equiposGuardados}`);
+        console.log(`Equipos con conflicto: ${equiposConflicto}`);
+        console.log(`Puertos registrados:    ${puertosRegistrados}`);
+        console.log(`Puertos omitidos (10m): ${puertosOmitidos}`);
+        console.log(`${'='.repeat(60)}`);
+        console.log('Escaneo completado exitosamente');
+        console.log(`${'='.repeat(60)}\n`);
 
         process.exit(0);
     } catch (error) {
-        console.error('Error durante el escaneo:', error);
+        console.error('\n Error durante el escaneo:', error);
         process.exit(1);
     }
 }

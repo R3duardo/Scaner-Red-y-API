@@ -75,7 +75,12 @@ npm run scan
 Este comando:
 - Escanea la red configurada en `SCAN_NETWORK`
 - Detecta hosts activos mediante ping
+- Obtiene Sistema Operativo (por TTL)
+- Identifica Fabricante del dispositivo (por MAC)
+- Detecta Hostname del equipo
 - Escanea puertos comunes en cada host
+- Valida conflictos de IP/MAC
+- Aplica regla de 10 minutos para puertos
 - Guarda toda la información en MySQL
 - Muestra los resultados en consola
 
@@ -90,25 +95,36 @@ Concurrencia: 50
 ============================================================
 
 Escaneando 254 direcciones IP...
-Progreso: 50/254 IPs escaneadas...
-Progreso: 100/254 IPs escaneadas...
-Progreso: 150/254 IPs escaneadas...
-Progreso: 200/254 IPs escaneadas...
-Progreso: 254/254 IPs escaneadas...
-Escaneo completado. 3 hosts activos encontrados.
+Progreso: 254/254 IPs escaneadas (100%)...
 
-============================================================
-RESULTADOS: 3 hosts activos encontrados
-============================================================
+Escaneo completado. 5 hosts activos encontrados.
 
+──────────────────────────────────────────────────
 IP: 192.168.1.10
-Nombre del equipo: DESKTOP-ABC123
+🏷Hostname: DESKTOP-ABC123
 MAC Address: 00-1A-2B-3C-4D-5E
+Fabricante: Intel Corporate
+Sistema Operativo: Windows
+Tipo de dispositivo: PC
+Fecha de escaneo: 2025-11-25T10:30:00.000Z
+
 Puertos abiertos en 192.168.1.10:
-  Puerto 80 abierto
-  Servicio: HTTP
-  Puerto 443 abierto
-  Servicio: HTTPS
+   ├─ Puerto 80 (open)
+   │  └─ Servicio: HTTP
+   │     └─ Tiempo respuesta: 15ms
+   ├─ Puerto 443 (open)
+   │  └─ Servicio: HTTPS
+   │     └─ Tiempo respuesta: 18ms
+
+============================================================
+RESUMEN DEL ESCANEO
+============================================================
+Hosts detectados:       5
+Equipos guardados:      5
+Equipos con conflicto: 0
+Puertos registrados:    12
+Puertos omitidos (10m): 3
+============================================================
 ```
 
 ### Opción 2: Ejecutar el servidor API
@@ -133,21 +149,7 @@ El servidor estará disponible en: **http://localhost:3000**
 curl http://localhost:3000/
 ```
 
-**Respuesta:**
-```json
-{
-  "message": "Escáner de Red API",
-  "version": "1.0.0",
-  "endpoints": {
-    "hosts": "/api/hosts",
-    "host_by_ip": "/api/hosts/:ip",
-    "stats": "/api/hosts/stats/all",
-    "scan": "POST /api/scan"
-  }
-}
-```
-
-#### 2. **GET /api/hosts** - Obtener todos los hosts
+#### 2. **GET /api/hosts** - Obtener todos los equipos
 ```bash
 curl http://localhost:3000/api/hosts
 ```
@@ -157,63 +159,35 @@ curl http://localhost:3000/api/hosts
 {
   "success": true,
   "count": 3,
-  "hosts": [
+  "equipos": [
     {
       "id": 1,
-      "ip_address": "192.168.1.10",
       "hostname": "DESKTOP-ABC123",
+      "direccion_ip": "192.168.1.10",
       "mac_address": "00-1A-2B-3C-4D-5E",
-      "last_seen": "2025-09-30T15:30:00.000Z",
-      "created_at": "2025-09-30T15:00:00.000Z",
-      "ports": [
-        {
-          "id": 1,
-          "host_id": 1,
-          "port_number": 80,
-          "service_name": "HTTP",
-          "protocol": "TCP",
-          "state": "open",
-          "last_seen": "2025-09-30T15:30:00.000Z",
-          "created_at": "2025-09-30T15:00:00.000Z"
-        },
-        {
-          "id": 2,
-          "host_id": 1,
-          "port_number": 443,
-          "service_name": "HTTPS",
-          "protocol": "TCP",
-          "state": "open",
-          "last_seen": "2025-09-30T15:30:00.000Z",
-          "created_at": "2025-09-30T15:00:00.000Z"
-        }
-      ]
+      "fabricante": "Intel Corporate",
+      "sistema_operativo": "Windows",
+      "tipo_dispositivo": "PC",
+      "estado": "activo",
+      "primera_deteccion": "2025-09-30T15:00:00.000Z",
+      "ultima_deteccion": "2025-09-30T15:30:00.000Z",
+      "puertos": [...]
     }
   ]
 }
 ```
 
-#### 3. **GET /api/hosts/:ip** - Obtener host específico
+#### 3. **GET /api/hosts/:ip** - Obtener equipo por IP
 ```bash
 curl http://localhost:3000/api/hosts/192.168.1.10
 ```
 
-**Respuesta:**
-```json
-{
-  "success": true,
-  "host": {
-    "id": 1,
-    "ip_address": "192.168.1.10",
-    "hostname": "DESKTOP-ABC123",
-    "mac_address": "00-1A-2B-3C-4D-5E",
-    "last_seen": "2025-09-30T15:30:00.000Z",
-    "created_at": "2025-09-30T15:00:00.000Z",
-    "ports": [...]
-  }
-}
+#### 4. **GET /api/hosts/mac/:mac** - Obtener equipo por MAC
+```bash
+curl http://localhost:3000/api/hosts/mac/00-1A-2B-3C-4D-5E
 ```
 
-#### 4. **GET /api/hosts/stats/all** - Obtener estadísticas
+#### 5. **GET /api/hosts/stats/all** - Obtener estadísticas
 ```bash
 curl http://localhost:3000/api/hosts/stats/all
 ```
@@ -223,13 +197,43 @@ curl http://localhost:3000/api/hosts/stats/all
 {
   "success": true,
   "stats": {
-    "total_hosts": 15,
-    "total_ports": 47
+    "total_equipos": 15,
+    "equipos_activos": 12,
+    "total_registros_puertos": 147,
+    "registros_hoy": 45,
+    "fabricantes_top": [...],
+    "sistemas_operativos": [...]
   }
 }
 ```
 
-#### 5. **POST /api/scan** - Iniciar escaneo manual
+#### 6. **GET /api/hosts/conflictos/all** - Ver conflictos de IP/MAC
+```bash
+curl http://localhost:3000/api/hosts/conflictos/all
+```
+
+#### 7. **GET /api/hosts/actividad/reciente** - Actividad reciente
+```bash
+curl "http://localhost:3000/api/hosts/actividad/reciente?horas=24"
+```
+
+#### 8. **GET /api/hosts/puertos/top** - Puertos más usados
+```bash
+curl "http://localhost:3000/api/hosts/puertos/top?limite=10"
+```
+
+#### 9. **POST /api/hosts/validar** - Validar equipo antes de guardar
+```bash
+curl -X POST http://localhost:3000/api/hosts/validar \
+  -H "Content-Type: application/json" \
+  -d '{
+    "hostname": "MI-PC",
+    "direccion_ip": "192.168.1.100",
+    "mac_address": "00-1A-2B-3C-4D-5E"
+  }'
+```
+
+#### 10. **POST /api/scan** - Iniciar escaneo manual
 ```bash
 curl -X POST http://localhost:3000/api/scan \
   -H "Content-Type: application/json" \
@@ -240,42 +244,68 @@ curl -X POST http://localhost:3000/api/scan \
   }'
 ```
 
-**Respuesta:**
-```json
-{
-  "success": true,
-  "message": "Escaneo iniciado en segundo plano",
-  "network": "192.168.1.0/24",
-  "timeout": 2000,
-  "concurrency": 50
-}
+#### 11. **POST /api/scan/ip/:ip** - Escanear una IP específica
+```bash
+curl -X POST http://localhost:3000/api/scan/ip/192.168.1.100
 ```
 
-## Base de Datos
+#### 12. **GET /api/scan/status** - Estado del último escaneo
+```bash
+curl http://localhost:3000/api/scan/status
+```
+
+#### 13. **DELETE /api/scan/cleanup** - Limpiar registros antiguos
+```bash
+curl -X DELETE "http://localhost:3000/api/scan/cleanup?dias=30"
+```
+
+## 🗄️ Base de Datos
 
 ### Estructura de tablas
 
-#### Tabla `hosts`
+#### Tabla `fabricante`
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | INT | ID único (auto-increment) |
-| ip_address | VARCHAR(45) | Dirección IP (única) |
-| hostname | VARCHAR(255) | Nombre del equipo |
-| mac_address | VARCHAR(17) | Dirección MAC |
-| last_seen | TIMESTAMP | Última detección |
-| created_at | TIMESTAMP | Primera detección |
+| codigo_oui | VARCHAR(8) | Primeros 3 bytes de MAC (OUI) |
+| nombre | VARCHAR(255) | Nombre del fabricante |
+| descripcion | TEXT | Descripción adicional |
 
-#### Tabla `ports`
+#### Tabla `protocolo`
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
 | id | INT | ID único (auto-increment) |
-| host_id | INT | Referencia a hosts |
-| port_number | INT | Número de puerto |
-| service_name | VARCHAR(100) | Nombre del servicio |
-| protocol | VARCHAR(10) | Protocolo (TCP/UDP) |
-| state | VARCHAR(20) | Estado (open/closed) |
-| last_seen | TIMESTAMP | Última detección |
-| created_at | TIMESTAMP | Primera detección |
+| nombre | VARCHAR(50) | Nombre del protocolo (TCP, UDP, etc.) |
+| descripcion | VARCHAR(255) | Descripción del protocolo |
+| puerto_por_defecto | INT | Puerto por defecto si aplica |
+
+#### Tabla `equipo`
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INT | ID único (auto-increment) |
+| hostname | VARCHAR(255) | Nombre del equipo |
+| direccion_ip | VARCHAR(45) | Dirección IP |
+| mac_address | VARCHAR(17) | Dirección MAC |
+| fabricante_id | INT | FK a fabricante |
+| sistema_operativo | VARCHAR(100) | SO detectado |
+| version_so | VARCHAR(100) | Versión del SO |
+| tipo_dispositivo | VARCHAR(50) | Tipo: PC, Router, etc. |
+| estado | ENUM | activo/inactivo/desconocido |
+| primera_deteccion | TIMESTAMP | Primera vez detectado |
+| ultima_deteccion | TIMESTAMP | Última vez detectado |
+
+#### Tabla `protocolo_usado`
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INT | ID único (auto-increment) |
+| equipo_id | INT | FK a equipo |
+| protocolo_id | INT | FK a protocolo |
+| numero_puerto | INT | Número de puerto |
+| nombre_servicio | VARCHAR(100) | Nombre del servicio |
+| estado | ENUM | abierto/cerrado/filtrado |
+| fecha_deteccion | TIMESTAMP | Fecha y hora de detección |
+| tiempo_respuesta_ms | INT | Tiempo de respuesta |
+| banner | TEXT | Banner del servicio |
 
 ## Puertos Escaneados
 
@@ -300,6 +330,31 @@ Por defecto se escanean estos puertos comunes:
 | 8443 | HTTPS-Alt |
 
 Puedes modificar la lista en `src/utils/networkScanner.js`
+
+## Estructura del Proyecto
+
+```
+Escaner red/
+├── database.sql              # Script SQL con estructura completa
+├── example.env              # Variables de entorno ejemplo
+├── package.json             # Dependencias y scripts
+├── README.md                # Esta documentación
+└── src/
+    ├── config/
+    │   └── database.js      # Configuración MySQL
+    ├── models/
+    │   ├── equipoModel.js       # Modelo de equipos
+    │   ├── fabricanteModel.js   # Modelo de fabricantes
+    │   ├── protocoloModel.js    # Modelo de protocolos
+    │   └── protocoloUsadoModel.js # Modelo de puertos usados
+    ├── routes/
+    │   ├── hostRoutes.js    # Rutas de equipos
+    │   └── scanRoutes.js    # Rutas de escaneo
+    ├── utils/
+    │   └── networkScanner.js # Scanner de red con detección de SO/fabricante
+    ├── scanner.js           # CLI de escaneo
+    └── server.js            # Servidor Express
+```
 
 ## Scripts NPM
 
